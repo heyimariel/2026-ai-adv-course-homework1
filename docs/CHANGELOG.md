@@ -1,5 +1,21 @@
 # CHANGELOG
 
+## 2026-04-15 (ECPay Integration Update)
+### Added
+- 新增 `docs/plans/2026-04-15-ecpay-local-query-integration.md`，記錄本地端無 Server Notify 的綠界串接執行計畫。
+- 新增 `src/services/ecpayService.js`，封裝綠界付款參數、`CheckMacValue` 計算、`QueryTradeInfo` 查詢。
+- 新增訂單付款端點：
+  - `POST /api/orders/:id/payment/start`
+  - `POST /api/orders/:id/payment/verify`
+  - `GET /api/orders/:id/payment/status`
+- 新增 `order_payments` 資料表，紀錄付款嘗試與查詢結果。
+
+### Changed
+- `orders.status` 擴充為 `pending/awaiting_payment/paid/failed/expired`，並加入 migration（保留既有資料）。
+- 訂單詳情頁改為「前往綠界付款 + 回跳後自動查詢 + 輪詢驗證」，移除站內模擬付款按鈕。
+- `tests/orders.test.js` 新增綠界付款啟動與查詢成功路徑測試（含 mock）。
+- 同步更新 `docs/ARCHITECTURE.md`、`docs/FEATURES.md`、`docs/DEVELOPMENT.md` 金流內容。
+
 ## 2026-04-15
 ### Added
 - 新增 `AGENTS.md`，整理專案概述、常用命令、跨模組關鍵規則與 `@docs` 文件索引。

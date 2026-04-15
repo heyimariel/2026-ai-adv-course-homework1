@@ -106,7 +106,7 @@ describe('Orders Pay API', () => {
 - 前端免運邏輯與後端無關，API 測試不會涵蓋運費呈現。
 
 ## 建議補強案例
-1. 加上 `/api/orders/:id/pay` 的完整 happy path 與 invalid status 測試。
+1. 加上 `/api/orders/:id/payment/verify` 的延遲入帳與逾期分支測試。
 2. 新增 cart dual-auth 優先權測試（有無效 token 且有 session 時應 401）。
 3. 新增 admin 刪商品遇 pending 訂單的 `409 CONFLICT` 測試。
 4. 加入 500 error 測試（可用 mock 注入例外）驗證 `errorHandler` 輸出。

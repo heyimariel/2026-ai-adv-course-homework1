@@ -1,4 +1,5 @@
 const { app, request, registerUser } = require('./setup');
+const ecpayService = require('../src/services/ecpayService');
 
 describe('Orders API', () => {
   let userToken;
@@ -110,5 +111,40 @@ describe('Orders API', () => {
     expect(res.status).toBe(404);
     expect(res.body).toHaveProperty('data', null);
     expect(res.body).toHaveProperty('error');
+  });
+
+  it('should start ecpay payment flow', async () => {
+    const res = await request(app)
+      .post(`/api/orders/${orderId}/payment/start`)
+      .set('Authorization', `Bearer ${userToken}`);
+
+    expect(res.status).toBe(200);
+    expect(res.body).toHaveProperty('data');
+    expect(res.body.data).toHaveProperty('action');
+    expect(res.body.data).toHaveProperty('fields');
+    expect(res.body.data.fields).toHaveProperty('MerchantTradeNo');
+    expect(res.body.data.fields).toHaveProperty('CheckMacValue');
+  });
+
+  it('should verify payment result and mark order paid', async () => {
+    const spy = vi.spyOn(ecpayService, 'queryTradeInfo').mockResolvedValue({
+      TradeStatus: '1',
+      TradeNo: 'TEST_TRADE_NO_001',
+      MerchantTradeNo: 'MOCK_MERCHANT_NO',
+      PaymentType: 'Credit_CreditCard'
+    });
+
+    const res = await request(app)
+      .post(`/api/orders/${orderId}/payment/verify`)
+      .set('Authorization', `Bearer ${userToken}`);
+
+    expect(res.status).toBe(200);
+    expect(res.body).toHaveProperty('data');
+    expect(res.body.data.order).toHaveProperty('id', orderId);
+    expect(res.body.data.order).toHaveProperty('status', 'paid');
+    expect(res.body.data.order).toHaveProperty('payment');
+    expect(res.body.data.order.payment).toHaveProperty('status', 'paid');
+
+    spy.mockRestore();
   });
 });

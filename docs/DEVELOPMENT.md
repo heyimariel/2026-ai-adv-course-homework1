@@ -62,14 +62,14 @@
 | `JWT_SECRET` | JWT 簽章與驗證金鑰 | 必填（`server.js` 會檢查） | 無預設；缺少會中止啟動 |
 | `PORT` | HTTP 監聽埠 | 選填 | `3001` |
 | `FRONTEND_URL` | CORS allow origin | 選填 | `http://localhost:3001`（`app.js` fallback） |
-| `BASE_URL` | 預留基礎網址（目前程式未直接使用） | 選填 | `http://localhost:3001` |
+| `BASE_URL` | 組合綠界付款回跳網址 | 建議必填 | `http://localhost:3001` |
 | `ADMIN_EMAIL` | seed admin 帳號 | 選填 | `admin@hexschool.com` |
 | `ADMIN_PASSWORD` | seed admin 密碼 | 選填 | `12345678` |
 | `NODE_ENV` | 控制 bcrypt seed salt rounds | 選填 | 非 `test` 時 rounds=10；`test` 時 rounds=1 |
-| `ECPAY_MERCHANT_ID` | 預留金流設定 | 選填 | `.env.example` 提供示意值 |
-| `ECPAY_HASH_KEY` | 預留金流設定 | 選填 | `.env.example` 提供示意值 |
-| `ECPAY_HASH_IV` | 預留金流設定 | 選填 | `.env.example` 提供示意值 |
-| `ECPAY_ENV` | 預留金流環境切換 | 選填 | `staging` |
+| `ECPAY_MERCHANT_ID` | 綠界特店編號 | 建議必填 | `.env.example` 提供示意值 |
+| `ECPAY_HASH_KEY` | 綠界簽章 HashKey | 建議必填 | `.env.example` 提供示意值 |
+| `ECPAY_HASH_IV` | 綠界簽章 HashIV | 建議必填 | `.env.example` 提供示意值 |
+| `ECPAY_ENV` | 綠界環境切換 | 選填 | `staging` |
 
 ## JSDoc 格式說明與範例
 本專案 API 文件採 `swagger-jsdoc`，直接讀 route 檔案中的 `@openapi` 註解。
@@ -86,9 +86,9 @@
 ```js
 /**
  * @openapi
- * /api/orders/{id}/pay:
- *   patch:
- *     summary: 模擬付款（更新訂單付款狀態）
+ * /api/orders/{id}/payment/verify:
+ *   post:
+ *     summary: 主動查詢綠界付款結果
  *     tags: [Orders]
  *     security:
  *       - bearerAuth: []
@@ -98,20 +98,9 @@
  *         required: true
  *         schema:
  *           type: string
- *     requestBody:
- *       required: true
- *       content:
- *         application/json:
- *           schema:
- *             type: object
- *             required: [action]
- *             properties:
- *               action:
- *                 type: string
- *                 enum: [success, fail]
  *     responses:
  *       200:
- *         description: 付款狀態更新成功
+ *         description: 付款狀態已更新
  */
 ```
 

@@ -51,7 +51,7 @@ function initializeDatabase() {
       recipient_email TEXT NOT NULL,
       recipient_address TEXT NOT NULL,
       total_amount INTEGER NOT NULL,
-      status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending', 'paid', 'failed')),
+      status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending', 'awaiting_payment', 'paid', 'failed', 'expired')),
 
       created_at TEXT NOT NULL DEFAULT (datetime('now')),
       FOREIGN KEY (user_id) REFERENCES users(id)
@@ -66,11 +66,82 @@ function initializeDatabase() {
       quantity INTEGER NOT NULL,
       FOREIGN KEY (order_id) REFERENCES orders(id)
     );
+
+    CREATE TABLE IF NOT EXISTS order_payments (
+      id TEXT PRIMARY KEY,
+      order_id TEXT NOT NULL,
+      provider TEXT NOT NULL DEFAULT 'ecpay',
+      merchant_trade_no TEXT UNIQUE NOT NULL,
+      trade_no TEXT,
+      payment_type TEXT,
+      amount INTEGER NOT NULL,
+      status TEXT NOT NULL DEFAULT 'initiated' CHECK(status IN ('initiated', 'awaiting_payment', 'paid', 'failed', 'expired')),
+      raw_query_result TEXT,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+      verified_at TEXT,
+      FOREIGN KEY (order_id) REFERENCES orders(id)
+    );
   `);
 
+  migrateOrderStatusConstraintIfNeeded();
   // Seed data
   seedAdminUser();
   seedProducts();
+}
+
+function migrateOrderStatusConstraintIfNeeded() {
+  const row = db.prepare(
+    "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'orders'"
+  ).get();
+  if (!row || !row.sql) return;
+  if (row.sql.includes("'awaiting_payment'") && row.sql.includes("'expired'")) return;
+
+  try {
+    db.exec('PRAGMA foreign_keys = OFF;');
+    db.exec('BEGIN;');
+    db.exec(`
+      CREATE TABLE orders_new (
+        id TEXT PRIMARY KEY,
+        order_no TEXT UNIQUE NOT NULL,
+        user_id TEXT NOT NULL,
+        recipient_name TEXT NOT NULL,
+        recipient_email TEXT NOT NULL,
+        recipient_address TEXT NOT NULL,
+        total_amount INTEGER NOT NULL,
+        status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending', 'awaiting_payment', 'paid', 'failed', 'expired')),
+        created_at TEXT NOT NULL DEFAULT (datetime('now')),
+        FOREIGN KEY (user_id) REFERENCES users(id)
+      );
+    `);
+
+    db.exec(`
+      INSERT INTO orders_new (id, order_no, user_id, recipient_name, recipient_email, recipient_address, total_amount, status, created_at)
+      SELECT
+        id,
+        order_no,
+        user_id,
+        recipient_name,
+        recipient_email,
+        recipient_address,
+        total_amount,
+        CASE
+          WHEN status IN ('pending', 'paid', 'failed') THEN status
+          ELSE 'pending'
+        END,
+        created_at
+      FROM orders;
+    `);
+
+    db.exec('DROP TABLE orders;');
+    db.exec('ALTER TABLE orders_new RENAME TO orders;');
+    db.exec('COMMIT;');
+  } catch (err) {
+    db.exec('ROLLBACK;');
+    throw err;
+  } finally {
+    db.exec('PRAGMA foreign_keys = ON;');
+  }
 }
 
 function seedAdminUser() {

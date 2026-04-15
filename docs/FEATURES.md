@@ -7,11 +7,11 @@
 | 商品前台瀏覽 | 已完成 | 分頁列表與商品詳情 |
 | 購物車（訪客+會員） | 已完成 | 雙模式認證、數量累加與庫存檢查 |
 | 結帳與訂單建立 | 已完成 | Transaction 建單、扣庫存、清購物車 |
-| 訂單查詢與模擬付款 | 已完成 | 僅支援 pending -> paid/failed |
+| 訂單查詢與綠界付款 | 已完成 | 啟動付款 + 本地主動查詢驗證（無 Server Notify） |
 | 後台商品管理 | 已完成 | admin 才可 CRUD，含 pending 訂單刪除保護 |
 | 後台訂單管理 | 已完成 | 列表、狀態篩選、詳情 |
 | OpenAPI 產生 | 已完成 | 從 route JSDoc 生成 |
-| 第三方金流（實際串接） | 未完成（僅預留） | `.env` 有 ECPay 參數但未使用 |
+| 第三方金流（綠界） | 已完成 | 使用 AIO + QueryTradeInfo，前端回跳後自動驗證 |
 
 ## 共通機制
 ### 統一回應格式
@@ -122,7 +122,9 @@
 - `POST /api/orders`
 - `GET /api/orders`
 - `GET /api/orders/:id`
-- `PATCH /api/orders/:id/pay`
+- `POST /api/orders/:id/payment/start`
+- `POST /api/orders/:id/payment/verify`
+- `GET /api/orders/:id/payment/status`
 
 ### 行為描述
 - 只有登入會員可建立/查詢自己的訂單。
@@ -137,10 +139,8 @@
 | `recipientEmail` | 必填 | email regex |
 | `recipientAddress` | 必填 | 非空 |
 
-### 付款 request body
-| 欄位 | 必填 | 限制 |
-| --- | --- | --- |
-| `action` | 必填 | 僅 `success` 或 `fail` |
+### 付款啟動 request body
+- 無 request body（由後端依訂單內容組裝綠界參數）。
 
 ### 核心業務邏輯
 - `generateOrderNo()`：`ORD-YYYYMMDD-<5碼 UUID 前綴>`。
@@ -150,15 +150,17 @@
   3. `UPDATE products SET stock = stock - ?`
   4. `DELETE cart_items WHERE user_id = ?`
 - 建單前會先檢查「購物車是否為空」與「每項庫存是否足夠」。
-- 模擬付款只允許 `status = pending` 轉換。
+- `payment/start` 會建立 `order_payments` 紀錄並把訂單標記為 `awaiting_payment`。
+- `payment/verify` 會主動呼叫綠界 `QueryTradeInfo`，依結果更新為 `paid/awaiting_payment/failed/expired`。
+- 支援綠界全付款方式（信用卡/ATM/超商等），延遲入帳情境維持 `awaiting_payment`。
 
 ### 錯誤情境
 - 缺收件欄位或 email 格式錯 -> `400 VALIDATION_ERROR`。
 - 購物車為空 -> `400 CART_EMPTY`。
 - 有任一項庫存不足 -> `400 STOCK_INSUFFICIENT`（訊息列商品名）。
 - 查不到訂單或非本人 -> `404 NOT_FOUND`。
-- `action` 非法 -> `400 VALIDATION_ERROR`。
-- 非 pending 訂單付款 -> `400 INVALID_STATUS`。
+- 已付款訂單再次啟動付款 -> `400 INVALID_STATUS`。
+- 查詢綠界失敗 -> `502 PAYMENT_QUERY_FAILED`。
 
 ## 功能五：後台商品管理（admin）
 ### 端點
@@ -223,7 +225,7 @@
 | `/checkout` | 若未登入自動導向 login；送出收件資訊建單 |
 | `/login` | 登入/註冊雙 tab，同頁切換 |
 | `/orders` | 會員訂單列表 |
-| `/orders/:id` | 訂單詳情與模擬付款按鈕 |
+| `/orders/:id` | 訂單詳情、前往綠界付款、回跳自動查詢與輪詢 |
 
 ### 後台頁面
 | 路徑 | 行為 |
@@ -239,6 +241,6 @@
 ## 功能八：測試覆蓋狀況
 - 已涵蓋：認證、商品、購物車（雙模式）、會員訂單、後台商品、後台訂單。
 - 尚未涵蓋：
-  - `/api/orders/:id/pay` 成功/失敗分支。
+  - ATM/超商延遲入帳與逾期分支。
   - 後台刪商品遇 pending 訂單的 `409` 路徑。
   - 錯誤處理器 `errorHandler` 的非操作型錯誤覆蓋。

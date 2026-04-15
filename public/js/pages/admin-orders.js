@@ -13,8 +13,10 @@ createApp({
 
     const statusMap = {
       pending: { label: '待付款', cls: 'bg-yellow-100 text-yellow-800' },
+      awaiting_payment: { label: '付款處理中', cls: 'bg-yellow-100 text-yellow-800' },
       paid: { label: '已付款', cls: 'bg-green-100 text-green-800' },
       failed: { label: '付款失敗', cls: 'bg-red-100 text-red-800' },
+      expired: { label: '付款逾期', cls: 'bg-red-100 text-red-800' },
     };
 
     async function loadOrders(page) {

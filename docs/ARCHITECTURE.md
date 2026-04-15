@@ -52,7 +52,7 @@
 | `authRoutes.js` | 註冊、登入、個人資料 |
 | `productRoutes.js` | 前台商品列表/詳情 |
 | `cartRoutes.js` | 雙模式認證購物車 CRUD |
-| `orderRoutes.js` | 建單、訂單查詢、模擬付款 |
+| `orderRoutes.js` | 建單、訂單查詢、綠界付款啟動與主動查詢驗證 |
 | `adminProductRoutes.js` | 後台商品 CRUD |
 | `adminOrderRoutes.js` | 後台訂單列表/篩選/詳情 |
 | `pageRoutes.js` | EJS 頁面路由與 layout render helpers |
@@ -74,7 +74,7 @@
 | `checkout.js` | 結帳頁驗證、建單提交 |
 | `login.js` | 登入/註冊 tab 與表單驗證 |
 | `orders.js` | 會員訂單列表 |
-| `order-detail.js` | 會員訂單詳情與模擬付款操作 |
+| `order-detail.js` | 會員訂單詳情、前往綠界付款、回跳後主動查詢與輪詢 |
 | `admin-products.js` | 後台商品清單、建立、編輯、刪除 |
 | `admin-orders.js` | 後台訂單清單、狀態篩選、詳情 modal |
 
@@ -247,7 +247,7 @@
 | `recipient_email` | TEXT | NOT NULL | 收件 Email |
 | `recipient_address` | TEXT | NOT NULL | 收件地址 |
 | `total_amount` | INTEGER | NOT NULL | 訂單金額 |
-| `status` | TEXT | NOT NULL, DEFAULT `pending`, CHECK in (`pending`,`paid`,`failed`) | 付款狀態 |
+| `status` | TEXT | NOT NULL, DEFAULT `pending`, CHECK in (`pending`,`awaiting_payment`,`paid`,`failed`,`expired`) | 付款狀態 |
 | `created_at` | TEXT | NOT NULL, DEFAULT `datetime('now')` | 建立時間 |
 
 ### order_items
@@ -260,24 +260,33 @@
 | `product_price` | INTEGER | NOT NULL | 商品價格快照 |
 | `quantity` | INTEGER | NOT NULL | 下單數量 |
 
+### order_payments
+| 欄位 | 型別 | 約束 | 說明 |
+| --- | --- | --- | --- |
+| `id` | TEXT | PK | UUID |
+| `order_id` | TEXT | FK -> `orders(id)`, NOT NULL | 關聯訂單 |
+| `provider` | TEXT | NOT NULL, DEFAULT `ecpay` | 金流供應商 |
+| `merchant_trade_no` | TEXT | UNIQUE, NOT NULL | 綠界特店交易編號 |
+| `trade_no` | TEXT | nullable | 綠界交易編號 |
+| `payment_type` | TEXT | nullable | 付款方式（信用卡/ATM/超商等） |
+| `amount` | INTEGER | NOT NULL | 付款金額 |
+| `status` | TEXT | NOT NULL, CHECK in (`initiated`,`awaiting_payment`,`paid`,`failed`,`expired`) | 付款嘗試狀態 |
+| `raw_query_result` | TEXT | nullable | 綠界查詢原始回應（JSON 字串） |
+| `created_at` | TEXT | NOT NULL, DEFAULT `datetime('now')` | 建立時間 |
+| `updated_at` | TEXT | NOT NULL, DEFAULT `datetime('now')` | 更新時間 |
+| `verified_at` | TEXT | nullable | 最後驗證時間 |
+
 ## 金流/第三方整合流程
 ### 現況（已實作）
-- 付款僅為站內模擬：`PATCH /api/orders/:id/pay`，request body `action: success|fail`。
-- 行為：只允許 `pending` 訂單變更為 `paid` 或 `failed`。
-- 無第三方 callback、無交易序號對帳、無簽章驗證。
+- 已串接綠界 AIO 付款頁，付款發起端點：`POST /api/orders/:id/payment/start`。
+- 本地端無法接收綠界 Server Notify，因此以 `POST /api/orders/:id/payment/verify` 主動查詢 `QueryTradeInfo` 驗證付款結果。
+- 訂單頁回跳參數 `?payment=ecpay_return` 會觸發自動驗證；若仍待付款，前端會定時輪詢再次驗證。
+- 新增 `order_payments` 表，保存每次付款嘗試與查詢結果快照。
 
-### 預留配置（未接通）
-`.env.example` 內已有：
+### 相關配置
+`.env.example` 使用：
 - `ECPAY_MERCHANT_ID`
 - `ECPAY_HASH_KEY`
 - `ECPAY_HASH_IV`
 - `ECPAY_ENV`
-
-目前程式碼中未讀取這些變數，因此屬於「規劃中整合點」。
-
-### 未來實作建議流程（供整合時遵循）
-1. 下單後建立 payment intent（關聯 `order_id` 與第三方交易編號）。
-2. 將必要欄位以 server-side 簽章後提交第三方。
-3. callback 回站內 endpoint 後進行簽章驗證與重放保護。
-4. 以 transaction 更新 `orders.status` 並寫 payment log。
-5. 前台 `order-detail` 以輪詢或 webhook 推送更新狀態。
+- `BASE_URL`（組合綠界回跳網址）
