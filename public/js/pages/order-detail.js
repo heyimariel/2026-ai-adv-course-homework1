@@ -12,6 +12,7 @@ createApp({
     const loading = ref(true);
     const paying = ref(false);
     const verifying = ref(false);
+    const VERIFY_POLL_INTERVAL = 60000;
     let pollTimer = null;
 
     const statusMap = {
@@ -70,7 +71,8 @@ createApp({
       }
     }
 
-    async function verifyPayment() {
+    async function verifyPayment(options) {
+      const silent = Boolean(options && options.silent);
       if (!order.value || verifying.value) return;
       verifying.value = true;
       try {
@@ -85,7 +87,9 @@ createApp({
           stopPolling();
         }
       } catch (e) {
-        Notification.show(e?.data?.message || '確認付款狀態失敗', 'error');
+        if (!silent) {
+          Notification.show(e?.data?.message || '確認付款狀態失敗', 'error');
+        }
       } finally {
         verifying.value = false;
       }
@@ -96,16 +100,18 @@ createApp({
       if (!order.value || order.value.status !== 'awaiting_payment') return;
 
       pollTimer = setInterval(async function () {
-        await verifyPayment();
-      }, 10000);
+        await verifyPayment({ silent: true });
+      }, VERIFY_POLL_INTERVAL);
     }
 
     onMounted(async function () {
       try {
         const res = await apiFetch('/api/orders/' + orderId);
         order.value = res.data;
-        if (paymentResult.value === 'ecpay_return') {
-          await verifyPayment();
+
+        const isEcpayReturned = ['ecpay_return', 'success', 'failed', 'cancel'].includes(paymentResult.value);
+        if (isEcpayReturned && order.value.status !== 'paid') {
+          await verifyPayment({ silent: true });
         }
         startPollingIfNeeded();
       } catch (e) {

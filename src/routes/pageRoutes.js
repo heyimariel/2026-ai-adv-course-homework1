@@ -55,6 +55,27 @@ router.get('/orders/:id', function (req, res) {
   });
 });
 
+router.post('/orders/:id', function (req, res) {
+  const rtnCode = String(req.body?.RtnCode || '');
+  const msg = `${req.body?.RtnMsg || ''} ${req.body?.TradeMsg || ''}`.toLowerCase();
+
+  let paymentResult = 'ecpay_return';
+  if (rtnCode === '1') {
+    paymentResult = 'success';
+  } else if (msg.includes('cancel') || msg.includes('取消')) {
+    paymentResult = 'cancel';
+  } else if (msg.includes('failed') || msg.includes('失敗')) {
+    paymentResult = 'failed';
+  }
+
+  renderFront(res, 'order-detail', {
+    title: '訂單詳情',
+    pageScript: 'order-detail',
+    orderId: req.params.id,
+    paymentResult
+  });
+});
+
 // Admin pages
 router.get('/admin/products', function (req, res) {
   renderAdmin(res, 'products', {

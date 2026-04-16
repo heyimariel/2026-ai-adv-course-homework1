@@ -79,12 +79,32 @@ function generateCheckMacValue(params, hashKey, hashIv, algorithm = 'sha256') {
   return crypto.createHash(hashAlgorithm).update(encoded).digest('hex').toUpperCase();
 }
 
+function verifyCheckMacValue(params, hashKey, hashIv, algorithm = 'sha256') {
+  if (!params || typeof params !== 'object') return false;
+  const received = String(params.CheckMacValue || '').trim().toUpperCase();
+  if (!received) return false;
+
+  const expected = generateCheckMacValue(params, hashKey, hashIv, algorithm);
+  const receivedBuffer = Buffer.from(received);
+  const expectedBuffer = Buffer.from(expected);
+  if (receivedBuffer.length !== expectedBuffer.length) return false;
+  return crypto.timingSafeEqual(receivedBuffer, expectedBuffer);
+}
+
 function summarizeItems(items) {
   if (!items || items.length === 0) return 'Flower Life Order';
   return items.map((item) => `${item.product_name} x ${item.quantity}`).join('#').slice(0, 200);
 }
 
-function buildCheckoutPayload({ order, merchantTradeNo, items, returnUrl, clientBackUrl }) {
+function buildCheckoutPayload({
+  order,
+  merchantTradeNo,
+  items,
+  returnUrl,
+  clientBackUrl,
+  paymentInfoUrl,
+  orderResultUrl
+}) {
   const { merchantId, hashKey, hashIv } = getConfig();
 
   const payload = {
@@ -100,6 +120,9 @@ function buildCheckoutPayload({ order, merchantTradeNo, items, returnUrl, client
     EncryptType: '1',
     ClientBackURL: clientBackUrl
   };
+
+  if (paymentInfoUrl) payload.PaymentInfoURL = paymentInfoUrl;
+  if (orderResultUrl) payload.OrderResultURL = orderResultUrl;
 
   payload.CheckMacValue = generateCheckMacValue(payload, hashKey, hashIv);
   return payload;
@@ -145,7 +168,15 @@ async function queryTradeInfo({ merchantTradeNo }) {
   params.CheckMacValue = generateCheckMacValue(params, hashKey, hashIv, 'sha256');
 
   const raw = await postForm(endpoints.queryTradeInfo, params);
-  return querystring.parse(raw);
+  const parsed = querystring.parse(raw);
+  const isValid = verifyCheckMacValue(parsed, hashKey, hashIv, 'sha256');
+  if (!isValid) {
+    const err = new Error('Invalid QueryTradeInfo CheckMacValue');
+    err.code = 'INVALID_QUERY_CHECKMAC';
+    throw err;
+  }
+
+  return parsed;
 }
 
 function getCheckoutActionUrl() {
@@ -154,8 +185,15 @@ function getCheckoutActionUrl() {
   return endpoints.checkout;
 }
 
+function verifyCheckMacValueWithConfig(params, algorithm = 'sha256') {
+  const { hashKey, hashIv } = getConfig();
+  return verifyCheckMacValue(params, hashKey, hashIv, algorithm);
+}
+
 module.exports = {
   generateCheckMacValue,
+  verifyCheckMacValue,
+  verifyCheckMacValueWithConfig,
   buildCheckoutPayload,
   queryTradeInfo,
   getCheckoutActionUrl

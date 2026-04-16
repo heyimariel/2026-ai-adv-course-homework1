@@ -32,7 +32,7 @@ function getLatestPayment(orderId) {
   return db.prepare(
     `SELECT * FROM order_payments
      WHERE order_id = ? AND provider = 'ecpay'
-     ORDER BY created_at DESC LIMIT 1`
+     ORDER BY created_at DESC, id DESC LIMIT 1`
   ).get(orderId);
 }
 
@@ -42,8 +42,11 @@ function mapEcpayResultToOrderStatus(result) {
 
   if (tradeStatus === '1') return 'paid';
   if (msg.includes('expired') || msg.includes('逾期')) return 'expired';
-  if (tradeStatus === '0') return 'awaiting_payment';
-  return 'failed';
+  if (msg.includes('failed') || msg.includes('失敗') || msg.includes('cancel') || msg.includes('取消')) {
+    return 'failed';
+  }
+  if (tradeStatus === '0' || tradeStatus === '') return 'awaiting_payment';
+  return 'awaiting_payment';
 }
 
 /**
@@ -194,6 +197,7 @@ router.get('/:id', (req, res) => {
       payment: latestPayment ? {
         status: latestPayment.status,
         merchant_trade_no: latestPayment.merchant_trade_no,
+        trade_no: latestPayment.trade_no,
         payment_type: latestPayment.payment_type,
         verified_at: latestPayment.verified_at
       } : null
@@ -238,8 +242,10 @@ router.post('/:id/payment/start', (req, res) => {
       order,
       merchantTradeNo,
       items: order.items,
-      returnUrl: `${baseUrl}/api/ecpay/notify-placeholder`,
-      clientBackUrl: `${baseUrl}/orders/${order.id}?payment=ecpay_return`
+      returnUrl: `${baseUrl}/api/ecpay/notify`,
+      clientBackUrl: `${baseUrl}/orders/${order.id}?payment=ecpay_return`,
+      paymentInfoUrl: `${baseUrl}/api/ecpay/payment-info`,
+      orderResultUrl: `${baseUrl}/orders/${order.id}?payment=ecpay_return`
     });
   } catch (err) {
     return res.status(500).json({
@@ -298,6 +304,27 @@ router.post('/:id/payment/verify', async (req, res) => {
   const payment = getLatestPayment(order.id);
   if (!payment) {
     return res.status(404).json({ data: null, error: 'NOT_FOUND', message: '找不到付款紀錄' });
+  }
+
+  if (order.status === 'paid' || payment.status === 'paid') {
+    return res.json({
+      data: {
+        order: {
+          ...order,
+          status: 'paid',
+          payment: {
+            status: 'paid',
+            merchant_trade_no: payment.merchant_trade_no,
+            trade_no: payment.trade_no,
+            payment_type: payment.payment_type,
+            verified_at: payment.verified_at
+          }
+        },
+        query: null
+      },
+      error: null,
+      message: '付款成功'
+    });
   }
 
   let queryResult;

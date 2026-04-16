@@ -124,6 +124,9 @@ describe('Orders API', () => {
     expect(res.body.data).toHaveProperty('fields');
     expect(res.body.data.fields).toHaveProperty('MerchantTradeNo');
     expect(res.body.data.fields).toHaveProperty('CheckMacValue');
+    expect(res.body.data.fields).toHaveProperty('ChoosePayment', 'ALL');
+    expect(res.body.data.fields).toHaveProperty('PaymentInfoURL');
+    expect(res.body.data.fields).toHaveProperty('OrderResultURL');
   });
 
   it('should verify payment result and mark order paid', async () => {
@@ -146,5 +149,74 @@ describe('Orders API', () => {
     expect(res.body.data.order.payment).toHaveProperty('status', 'paid');
 
     spy.mockRestore();
+  });
+
+  it('should mark order paid after ecpay return callback', async () => {
+    const { token } = await registerUser();
+
+    const prodRes = await request(app).get('/api/products');
+    const nextProductId = prodRes.body.data.products[0].id;
+
+    await request(app)
+      .post('/api/cart')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ productId: nextProductId, quantity: 1 });
+
+    const orderRes = await request(app)
+      .post('/api/orders')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        recipientName: '回呼測試',
+        recipientEmail: 'callback@example.com',
+        recipientAddress: '台北市回呼路 1 號',
+      });
+
+    const newOrderId = orderRes.body.data.id;
+
+    const startRes = await request(app)
+      .post(`/api/orders/${newOrderId}/payment/start`)
+      .set('Authorization', `Bearer ${token}`);
+
+    const merchantTradeNo = startRes.body.data.payment.merchant_trade_no;
+
+    const callbackBase = {
+      MerchantID: process.env.ECPAY_MERCHANT_ID || '3002607',
+      MerchantTradeNo: merchantTradeNo,
+      RtnCode: '1',
+      RtnMsg: '交易成功',
+      TradeNo: 'TEST_TRADE_CALLBACK_001',
+      TradeAmt: String(orderRes.body.data.total_amount),
+      PaymentType: 'Credit_CreditCard',
+      TradeDate: '2026/04/16 10:00:00',
+      SimulatePaid: '1'
+    };
+
+    const callbackPayload = {
+      ...callbackBase,
+      CheckMacValue: ecpayService.generateCheckMacValue(
+        callbackBase,
+        process.env.ECPAY_HASH_KEY || 'pwFHCqoQZGmho4w6',
+        process.env.ECPAY_HASH_IV || 'EkRm7iFT261dpevs',
+        'sha256'
+      )
+    };
+
+    const callbackRes = await request(app)
+      .post('/api/ecpay/notify')
+      .type('form')
+      .send(callbackPayload);
+
+    expect(callbackRes.status).toBe(200);
+    expect(callbackRes.text).toBe('1|OK');
+
+    const detailRes = await request(app)
+      .get(`/api/orders/${newOrderId}`)
+      .set('Authorization', `Bearer ${token}`);
+
+    expect(detailRes.status).toBe(200);
+    expect(detailRes.body.data.status).toBe('paid');
+    expect(detailRes.body.data.payment).not.toBeNull();
+    expect(detailRes.body.data.payment.status).toBe('paid');
+    expect(detailRes.body.data.payment.trade_no).toBe('TEST_TRADE_CALLBACK_001');
   });
 });

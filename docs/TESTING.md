@@ -12,9 +12,10 @@
 | `tests/auth.test.js` | 註冊、重複 email、登入、profile | 依賴 auth API 與 JWT |
 | `tests/products.test.js` | 商品列表、分頁、詳情、404 | 依賴 seed products |
 | `tests/cart.test.js` | 訪客/會員購物車 CRUD | 依賴 products API、session 機制 |
-| `tests/orders.test.js` | 建單、空車、未授權、列表、詳情 | 依賴 cart API 與 auth |
+| `tests/orders.test.js` | 建單、空車、未授權、列表、詳情、綠界付款啟動與驗證 | 依賴 cart API、auth、ecpayService mock |
 | `tests/adminProducts.test.js` | 後台商品 CRUD、權限檢查 | 依賴 admin token |
 | `tests/adminOrders.test.js` | 後台訂單列表/篩選/詳情、權限檢查 | 依賴先建立一筆會員訂單 |
+| `tests/ecpayService.test.js` | `CheckMacValue` 計算與簽章參數處理 | 無 DB 依賴，純函式測試 |
 
 ## 執行順序與依賴關係
 `vitest.config.js` 指定順序如下：
@@ -24,6 +25,8 @@
 4. `tests/orders.test.js`
 5. `tests/adminProducts.test.js`
 6. `tests/adminOrders.test.js`
+
+補充：`tests/ecpayService.test.js` 為純函式測試，會隨整體測試一併執行，但不依賴 DB 狀態。
 
 ### 為何要固定順序
 - 本專案測試共用同一 SQLite 檔案，且非隔離 transaction rollback。
@@ -64,9 +67,10 @@ npx vitest run tests/orders.test.js
 ## 新測試範例
 ```js
 const { app, request, registerUser } = require('./setup');
+const ecpayService = require('../src/services/ecpayService');
 
-describe('Orders Pay API', () => {
-  it('should update pending order to paid', async () => {
+describe('Orders Payment Verify API', () => {
+  it('should mark order paid after verify', async () => {
     const { token } = await registerUser();
 
     const prodRes = await request(app).get('/api/products');
@@ -86,14 +90,27 @@ describe('Orders Pay API', () => {
         recipientAddress: '台北市測試路 1 號',
       });
 
-    const payRes = await request(app)
-      .patch(`/api/orders/${orderRes.body.data.id}/pay`)
+    await request(app)
+      .post(`/api/orders/${orderRes.body.data.id}/payment/start`)
       .set('Authorization', `Bearer ${token}`)
-      .send({ action: 'success' });
+      .send();
 
-    expect(payRes.status).toBe(200);
-    expect(payRes.body.error).toBeNull();
-    expect(payRes.body.data.status).toBe('paid');
+    const spy = vi.spyOn(ecpayService, 'queryTradeInfo').mockResolvedValue({
+      TradeStatus: '1',
+      TradeNo: 'TEST_TRADE_NO_001',
+      MerchantTradeNo: 'MOCK_MERCHANT_NO',
+      PaymentType: 'Credit_CreditCard'
+    });
+
+    const verifyRes = await request(app)
+      .post(`/api/orders/${orderRes.body.data.id}/payment/verify`)
+      .set('Authorization', `Bearer ${token}`);
+
+    expect(verifyRes.status).toBe(200);
+    expect(verifyRes.body.error).toBeNull();
+    expect(verifyRes.body.data.order.status).toBe('paid');
+
+    spy.mockRestore();
   });
 });
 ```

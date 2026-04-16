@@ -103,16 +103,29 @@
 | `adminProducts.test.js` | 後台商品 CRUD + 權限檢查 |
 | `adminOrders.test.js` | 後台訂單列表/篩選/詳情 + 權限檢查 |
 
-## API 路由總覽
+## 路由總覽
+### 頁面路由（`src/routes/pageRoutes.js`）
+| 路徑 | 認證行為 | 說明 |
+| --- | --- | --- |
+| `/` | 不擋 | 前台首頁 |
+| `/products/:id` | 不擋 | 商品詳情頁 |
+| `/cart` | 不擋 | 購物車頁 |
+| `/checkout` | 前端 guard（`Auth.requireAuth()`） | 結帳頁 |
+| `/login` | 不擋 | 登入/註冊頁 |
+| `/orders` | 前端 guard（`Auth.requireAuth()`） | 會員訂單列表 |
+| `/orders/:id` | 前端 guard（`Auth.requireAuth()`） | 會員訂單詳情與付款流程頁 |
+| `/admin/products` | 前端 guard（`Auth.requireAdmin()`） | 後台商品管理頁 |
+| `/admin/orders` | 前端 guard（`Auth.requireAdmin()`） | 後台訂單管理頁 |
+
+### REST API 路由
 | 前綴 | 路由檔案 | 認證 | 說明 |
 | --- | --- | --- | --- |
 | `/api/auth` | `src/routes/authRoutes.js` | 部分需要（`/profile`） | 註冊、登入、取得個人資料 |
 | `/api/products` | `src/routes/productRoutes.js` | 不需要 | 前台商品列表與單品查詢 |
 | `/api/cart` | `src/routes/cartRoutes.js` | 需要（JWT 或 `X-Session-Id`） | 雙模式購物車讀寫 |
-| `/api/orders` | `src/routes/orderRoutes.js` | 需要 JWT | 會員訂單建立、列表、詳情、付款模擬 |
+| `/api/orders` | `src/routes/orderRoutes.js` | 需要 JWT | 會員訂單建立、列表、詳情、綠界付款啟動與主動驗證 |
 | `/api/admin/products` | `src/routes/adminProductRoutes.js` | 需要 JWT + admin | 後台商品管理 |
-| `/api/admin/orders` | `src/routes/adminOrderRoutes.js` | 需要 JWT + admin | 後台訂單管理 |
-| `/` | `src/routes/pageRoutes.js` | 頁面本身不擋，局部以前端 guard 控制 | 前台/後台 EJS 頁面入口 |
+| `/api/admin/orders` | `src/routes/adminOrderRoutes.js` | 需要 JWT + admin | 後台訂單管理（含擴充狀態篩選） |
 
 ## 統一回應格式
 ### 成功範例
@@ -197,6 +210,13 @@
 3. 送出 `POST /api/orders`。
 4. transaction：建 `orders` + `order_items` + 扣庫存 + 清空 `cart_items(user_id)`。
 5. redirect 到 `/orders/:id`。
+
+### 會員付款驗證（綠界）
+1. 在訂單詳情頁呼叫 `POST /api/orders/:id/payment/start`，取得綠界 `action + fields` 後導向外部付款頁。
+2. 綠界完成後回跳 `/orders/:id?payment=ecpay_return`。
+3. 前端偵測回跳參數後呼叫 `POST /api/orders/:id/payment/verify`。
+4. 後端查詢 `QueryTradeInfo`，transaction 同步更新 `order_payments` 與 `orders.status`。
+5. 若仍待付款，前端以 `POST /payment/verify` 輪詢直到狀態終止（`paid/failed/expired`）。
 
 ### 後台操作
 1. `admin.ejs` 載入後先跑 `Auth.requireAdmin()`。

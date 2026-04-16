@@ -3,15 +3,15 @@
 ## 完成狀態總覽
 | 功能區塊 | 狀態 | 說明 |
 | --- | --- | --- |
-| 會員註冊/登入/個人資料 | 已完成 | JWT 7 天有效，含重複 email 與格式驗證 |
-| 商品前台瀏覽 | 已完成 | 分頁列表與商品詳情 |
-| 購物車（訪客+會員） | 已完成 | 雙模式認證、數量累加與庫存檢查 |
-| 結帳與訂單建立 | 已完成 | Transaction 建單、扣庫存、清購物車 |
-| 訂單查詢與綠界付款 | 已完成 | 啟動付款 + 本地主動查詢驗證（無 Server Notify） |
-| 後台商品管理 | 已完成 | admin 才可 CRUD，含 pending 訂單刪除保護 |
-| 後台訂單管理 | 已完成 | 列表、狀態篩選、詳情 |
-| OpenAPI 產生 | 已完成 | 從 route JSDoc 生成 |
-| 第三方金流（綠界） | 已完成 | 使用 AIO + QueryTradeInfo，前端回跳後自動驗證 |
+| 會員註冊/登入/個人資料 | ✅ 完成 | JWT 7 天有效，含重複 email 與格式驗證 |
+| 商品前台瀏覽 | ✅ 完成 | 分頁列表與商品詳情 |
+| 購物車（訪客+會員） | ✅ 完成 | 雙模式認證、數量累加與庫存檢查 |
+| 結帳與訂單建立 | ✅ 完成 | Transaction 建單、扣庫存、清購物車 |
+| 訂單查詢與綠界付款 | ✅ 完成 | 啟動付款 + 本地主動查詢驗證（無 Server Notify） |
+| 後台商品管理 | ✅ 完成 | admin 才可 CRUD，含 pending 訂單刪除保護 |
+| 後台訂單管理 | ✅ 完成 | 列表、狀態篩選、詳情 |
+| OpenAPI 產生 | ✅ 完成 | 從 route JSDoc 生成 |
+| 第三方金流（綠界） | ✅ 完成 | 使用 AIO + QueryTradeInfo，前端回跳後自動驗證 |
 
 ## 共通機制
 ### 統一回應格式
@@ -28,7 +28,8 @@
 | `CONFLICT` | 註冊重複 email、刪商品但有 pending 訂單 |
 | `STOCK_INSUFFICIENT` | 加購或改數量超過庫存、建單前庫存不足 |
 | `CART_EMPTY` | 建單時購物車沒有商品 |
-| `INVALID_STATUS` | 非 pending 訂單嘗試付款 |
+| `INVALID_STATUS` | 已付款訂單再次啟動付款 |
+| `PAYMENT_QUERY_FAILED` | 主動查詢綠界付款結果失敗（上游錯誤或網路問題） |
 | `INTERNAL_ERROR` | 未捕捉錯誤（errorHandler 統一處理） |
 
 ## 功能一：會員認證
@@ -200,7 +201,7 @@
 
 ### 行為描述
 - 可看全部訂單，預設依 `created_at DESC`。
-- 支援 `status` 篩選（`pending/paid/failed`）。
+- 支援 `status` 篩選（`pending/awaiting_payment/paid/failed/expired`）。
 - 詳情會額外查使用者姓名與 email 併入 `data.user`。
 
 ### 查詢參數與預設
@@ -208,7 +209,7 @@
 | --- | --- | --- |
 | `page` | `1` | 最小 1 |
 | `limit` | `10` | 1~100 |
-| `status` | 無 | 僅 `pending/paid/failed` 才生效；非法值等同不篩選 |
+| `status` | 無 | 僅 `pending/awaiting_payment/paid/failed/expired` 才生效；非法值等同不篩選 |
 
 ### 錯誤情境
 - 非 admin -> `403 FORBIDDEN`。
@@ -239,7 +240,7 @@
 - `/cart` 顯示免運提示邏輯：`total >= 500` 視為免運（純前端顯示，後端不計運費）。
 
 ## 功能八：測試覆蓋狀況
-- 已涵蓋：認證、商品、購物車（雙模式）、會員訂單、後台商品、後台訂單。
+- 已涵蓋：認證、商品、購物車（雙模式）、會員訂單（含付款啟動/驗證）、後台商品、後台訂單、`ecpayService` 簽章演算法。
 - 尚未涵蓋：
   - ATM/超商延遲入帳與逾期分支。
   - 後台刪商品遇 pending 訂單的 `409` 路徑。
